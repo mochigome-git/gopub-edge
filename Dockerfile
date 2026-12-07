@@ -1,7 +1,7 @@
 # Stage 1: Build the Go program
 # Runs on the build machine's own arch and cross-compiles via GOOS/GOARCH,
 # so multi-arch builds don't need QEMU emulation.
-FROM --platform=$BUILDPLATFORM golang:1.26.5-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine AS builder
 
 # Accept platform args from buildx
 ARG TARGETOS
