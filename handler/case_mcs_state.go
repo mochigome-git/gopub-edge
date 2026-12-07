@@ -223,6 +223,16 @@ func updateRunEdge(sess *session.Session, jsonPayloads *utils.SafeJsonPayloads, 
 		}
 		sess.RunStopWasOn = stopOn
 	}
+
+	// Cold start: once the START bit has been read, take the run request
+	// as it stands (restored from disk, else not running) instead of
+	// waiting for the next press. Without this a restart while the machine
+	// sits idle reported nothing until someone pressed START or STOP.
+	if startOK && !sess.StateKnown {
+		sess.StateKnown = true
+		log.Printf("handleMCSStateCase: startup with separate START/STOP (%s/%s) — no press seen yet, assuming %s",
+			startKey, stopKey, map[bool]string{true: "running (restored)", false: "not running"}[sess.RunRequested])
+	}
 }
 
 // updateDowntimeLevel: one bit, 1 = operator downtime.

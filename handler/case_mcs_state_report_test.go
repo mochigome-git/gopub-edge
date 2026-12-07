@@ -94,3 +94,42 @@ func TestMCSStateIdleIsRepeated(t *testing.T) {
 		t.Fatal("idle state was not re-sent")
 	}
 }
+
+// Separate START/STOP bits: a restart while idle (both bits 0, nothing
+// restored) reports idle at once instead of waiting for a press.
+func TestMCSStateEdgeColdStartIsIdle(t *testing.T) {
+	t.Setenv(mcsStateFieldPrefix+"RUN_START", "m1440")
+	t.Setenv(mcsStateFieldPrefix+"RUN_STOP", "m1680")
+	prev := stateLinkOnline
+	stateLinkOnline = func() bool { return true }
+	defer func() { stateLinkOnline = prev }()
+
+	sess := session.NewSession()
+	frame := lotFrame(map[string]any{"m1440": float64(0), "m1680": float64(0)})
+	handleMCSStateCase(sess, lotTK, frame, nil, config.AppConfig{}, nil)
+	if sess.MachineState != mcsStateIdle {
+		t.Fatalf("state = %q, want idle", sess.MachineState)
+	}
+
+	// A START press afterwards still starts the machine.
+	handleMCSStateCase(sess, lotTK, lotFrame(map[string]any{"m1440": float64(1), "m1680": float64(0)}), nil, config.AppConfig{}, nil)
+	if sess.MachineState != mcsStateRunning {
+		t.Fatalf("after START: state = %q, want running", sess.MachineState)
+	}
+}
+
+// A run request restored from disk is reported as running after a restart.
+func TestMCSStateEdgeColdStartRestoredRunning(t *testing.T) {
+	t.Setenv(mcsStateFieldPrefix+"RUN_START", "m1440")
+	t.Setenv(mcsStateFieldPrefix+"RUN_STOP", "m1680")
+	prev := stateLinkOnline
+	stateLinkOnline = func() bool { return true }
+	defer func() { stateLinkOnline = prev }()
+
+	sess := session.NewSession()
+	sess.RunRequested = true // as loadState restores it
+	handleMCSStateCase(sess, lotTK, lotFrame(map[string]any{"m1440": float64(0), "m1680": float64(0)}), nil, config.AppConfig{}, nil)
+	if sess.MachineState != mcsStateRunning {
+		t.Fatalf("state = %q, want running", sess.MachineState)
+	}
+}
