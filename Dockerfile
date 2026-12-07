@@ -1,5 +1,7 @@
 # Stage 1: Build the Go program
-FROM golang:1.26.5-alpine AS builder
+# Runs on the build machine's own arch and cross-compiles via GOOS/GOARCH,
+# so multi-arch builds don't need QEMU emulation.
+FROM --platform=$BUILDPLATFORM golang:1.26.5-alpine AS builder
 
 # Accept platform args from buildx
 ARG TARGETOS
@@ -20,13 +22,19 @@ RUN go mod download
 COPY . .
 
 # Build the binary (adjust the main package path if needed)
-RUN go build -o main ./cmd/
+RUN go build -trimpath -ldflags="-s -w" -o main ./cmd/
 
 # --- Stage 2: Runtime ---
 FROM gcr.io/distroless/base-debian11
 
 # Copy built binary
 COPY --from=builder /app/main /app/main
+
+# Version reported in the heartbeat (status.fw). CI sets it to the release
+# number on v* tags and edge-<sha> on main. An APP_VERSION set at runtime
+# (e.g. in the device's .env) still overrides it.
+ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION
 
 # Working directory and port
 WORKDIR /app

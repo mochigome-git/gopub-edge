@@ -4,6 +4,10 @@ This project is a Go-based data processing service that connects to an MQTT brok
 
 ---
 
+## 🚢 CI/CD and releases
+
+Tests run on every push and PR; images are built and pushed to `public.ecr.aws/pixelsofts/gopub-edge` from `main` and from `v*` tags. See [docs/ci-cd.md](docs/ci-cd.md) for tags, releasing, and the one-time AWS setup.
+
 ## 📦 Features
 
 - Connects to secure MQTT brokers with TLS support.

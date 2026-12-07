@@ -42,6 +42,9 @@ func main() {
 	// .env.local didn't set, then finally falls back to real system env
 	// vars for anything neither file set.
 	config.Load(".env.local", ".env")
+	if err := config.Validate(); err != nil {
+		log.Fatal(err)
+	}
 
 	logger := log.New(os.Stdout, "[PLC] ", log.LstdFlags|log.Lmsgprefix)
 
