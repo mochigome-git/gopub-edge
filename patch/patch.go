@@ -32,3 +32,8 @@ func SendPatchRequest(data map[string]any) error {
 	}
 	return nil
 }
+
+// Online reports whether the shared publisher is connected to EMQX.
+func Online() bool {
+	return Pub != nil && Pub.Online()
+}

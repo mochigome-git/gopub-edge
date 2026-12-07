@@ -77,6 +77,9 @@ type Session struct {
 	RunStopWasOn       bool
 	DowntimeStartWasOn bool
 	DowntimeStopWasOn  bool
+	// state re-send (case_mcs_state_report.go)
+	LastStateReport time.Time // when machine_state was last posted
+	StateLinkUp     bool      // EMQX link was up at the last check
 
 	// CASE_MCS_STATE_RUN_* rules (mcs_run_conditions.go)
 	RunRuleLast  map[string]float64 // last value per rule register
