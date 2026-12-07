@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"log"
 	"os"
 	"strconv"
@@ -319,11 +320,6 @@ func Load(files ...string) {
 	cycleTimeoutSec, _ := strconv.Atoi(getEnv("CYCLE_TIMEOUT_SEC", "5"))
 	CycleTimeout = time.Duration(cycleTimeoutSec) * time.Second
 
-	// Validate cycle config at startup so misconfiguration fails fast
-	if CycleModeEnabled && CycleAnchorTopic == "" {
-		log.Fatal("CYCLE_MODE_ENABLED=true but CYCLE_ANCHOR_TOPIC is not set")
-	}
-
 	// Heartbeat
 	HeartbeatIntervalSec, _ = strconv.Atoi(getEnv("HEARTBEAT_INTERVAL_SEC", "30"))
 	HeartbeatInterval = time.Duration(HeartbeatIntervalSec) * time.Second
@@ -332,13 +328,23 @@ func Load(files ...string) {
 	// Local vacuum-engine request path — same Pi, no EMQX round trip
 	LocalVacuumRequestTopic = getEnv("LOCAL_VACUUM_REQUEST_TOPIC", "gopub-edge/vacuum/request")
 
+}
+
+// Validate checks the settings the service cannot start without. main calls
+// it right after Load and exits on error, so misconfiguration still fails
+// fast at boot; keeping it separate from Load lets tests load config
+// without a full environment.
+func Validate() error {
 	// Fail fast on a missing EMQX host instead of the cryptic
 	// "dial tcp :8883: connect: connection refused" you get from an empty
 	// broker address reaching net.Dial.
 	if EMQXBroker == "" {
-		log.Fatal("EMQX_HOST is not set — check your .env.local is present and loaded, or export it in your shell")
+		return errors.New("EMQX_HOST is not set — check your .env.local is present and loaded, or export it in your shell")
 	}
-
+	if CycleModeEnabled && CycleAnchorTopic == "" {
+		return errors.New("CYCLE_MODE_ENABLED=true but CYCLE_ANCHOR_TOPIC is not set")
+	}
+	return nil
 }
 
 // Helper to get environment variable with fallback

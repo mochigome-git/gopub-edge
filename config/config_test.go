@@ -26,3 +26,25 @@ func TestLoadEnv(t *testing.T) {
 		t.Errorf("Expected 'env_value', got '%s'", value)
 	}
 }
+
+func TestValidate(t *testing.T) {
+	t.Setenv("EMQX_HOST", "")
+	t.Setenv("CYCLE_MODE_ENABLED", "false")
+	Load()
+	if err := Validate(); err == nil {
+		t.Error("expected an error when EMQX_HOST is unset")
+	}
+
+	t.Setenv("EMQX_HOST", "emqx.example.com")
+	Load()
+	if err := Validate(); err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+
+	t.Setenv("CYCLE_MODE_ENABLED", "true")
+	t.Setenv("CYCLE_ANCHOR_TOPIC", "")
+	Load()
+	if err := Validate(); err == nil {
+		t.Error("expected an error when cycle mode is on without an anchor topic")
+	}
+}
