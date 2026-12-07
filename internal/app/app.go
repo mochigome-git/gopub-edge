@@ -10,7 +10,7 @@ import (
 	"gopub-edge/config"
 
 	MCP "github.com/mochigome-git/msp-go/pkg/mcp"
-	PLC "github.com/mochigome-git/msp-go/pkg/plc"
+	PLC "github.com/mochigome-git/msp-go/pkg/plc/mitsubishi"
 	PLC_Utils "github.com/mochigome-git/msp-go/pkg/utils"
 )
 
