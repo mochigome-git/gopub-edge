@@ -304,6 +304,11 @@ func (p *Publisher) Publish(data map[string]any) error {
 	return nil
 }
 
+// Online reports whether the EMQX publishing connection is up right now.
+func (p *Publisher) Online() bool {
+	return p != nil && p.pubClient != nil && p.pubClient.IsConnectionOpen()
+}
+
 // postKind classifies a post for the outbox: job | lot | state | heartbeat | readings.
 func postKind(data map[string]any) string {
 	if k, ok := data["kind"].(string); ok && k != "" {

@@ -148,11 +148,18 @@ func handleMCSStateCase(
 	running := debounceRun(sess, rawRun, rules, now)
 
 	// 4. One target state, one transition.
+	online := stateLinkOnline()
 	target := resolveTarget(sess, runEdge, running)
 	keys := applyTransition(sess, target, now)
 	if len(keys) == 0 {
-		return
+		// No change: re-send the current state now and then so the
+		// dashboard timeline never sits blank while the machine is idle.
+		keys = stateReportDue(sess, loadStateReportInterval(tr), online, now)
+		if len(keys) == 0 {
+			return
+		}
 	}
+	markStateReported(sess, online, now)
 
 	// Readings envelope: every key here is in statusKeys (handler_shape.go),
 	// so they land in the status jsonb the trigger reads.
