@@ -154,6 +154,10 @@ func handleWeightMCSCase(session *session.Session, jsonPayloads *utils.SafeJsonP
 		processAndPrintforVacuum("vacuum", jsonPayloads, messages, session)
 	}
 
+	// Remember per-channel values (do, pica1, ...) outside the trigger too;
+	// see case_mcs_channel_latest.go.
+	trackChannelLatest(session, jsonPayloads)
+
 	utils.ChangeName(jsonPayloads)
 	utils.ConvertAndStoreMultiStringRegisterFields(jsonPayloads)
 	utils.RemarkMapping(jsonPayloads, session)
@@ -164,6 +168,7 @@ func handleWeightMCSCase(session *session.Session, jsonPayloads *utils.SafeJsonP
 
 	processWeightTriggers(session, jsonPayloads, messages)
 	if shouldPatch("case10", true, session) {
+		fillChannelsFromLatest(session)
 
 		var case10PatchKeys = []string{
 			"ch1_", "ch2_", "ch3_", "vacuum", "weightch1_", "weightch2_", "weightch3_",
