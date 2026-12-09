@@ -154,8 +154,8 @@ func handleWeightMCSCase(session *session.Session, jsonPayloads *utils.SafeJsonP
 		processAndPrintforVacuum("vacuum", jsonPayloads, messages, session)
 	}
 
-	// Remember per-channel values (do, pica1, ...) outside the trigger too;
-	// see case_mcs_channel_latest.go.
+	// Remember per-channel values (do, pica1, ...) on every batch where the
+	// channel trigger is ON, carried or fresh; see case_mcs_channel_latest.go.
 	trackChannelLatest(session, jsonPayloads)
 
 	utils.ChangeName(jsonPayloads)
