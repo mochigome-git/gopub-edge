@@ -30,6 +30,11 @@ type Session struct {
 	ProcessedPayloadsMap map[string]map[string]any
 	RemarkNormalStreak   map[string]int
 	Prev                 map[string]any
+	// CASE 10 weightmcs: latest non-zero HOLD_KEY_TRANSOFRMATION_chN_* value
+	// seen while that channel's trigger was ON this cycle, used when the
+	// trigger snapshot missed it; ChannelOn is the last trigger state.
+	ChannelLatest map[string]map[string]any
+	ChannelOn     map[string]bool
 
 	// ── job case (充填記録書) ──────────────────────────────────────
 	JobInProgress bool      // true between button ON and OFF
