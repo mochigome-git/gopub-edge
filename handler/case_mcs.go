@@ -226,8 +226,17 @@ func processAndPrint(session *session.Session, key string, jsonPayloads *utils.S
 	defer session.Mutex.Unlock()
 
 	processed := utils.ProcessTriggerGeneric(jsonPayloads, messages, func(payload *utils.SafeJsonPayloads) map[string]any {
+		// session.Prev is the zero-reading fallback for Hold_changeName_generic,
+		// and it is shared by every bucket. It must only ever hold THIS
+		// bucket's earlier values from the same cycle: when the bucket does
+		// not exist yet (first trigger after an upload deleted it), clear it.
+		// Leaving it as it was let a register the PLC cleared to 0 pick up
+		// whatever bucket set Prev last, e.g. the previous fill's
+		// ch1_weighing landing on the next ch2 fill.
 		if old, exists := session.ProcessedPayloadsMap[key]; exists {
 			session.Prev = utils.DeepCopyMap(old)
+		} else {
+			session.Prev = nil
 		}
 
 		updatedMap := utils.Hold_changeName_generic(payload, "HOLD_KEY_TRANSOFRMATION_"+key, session)
