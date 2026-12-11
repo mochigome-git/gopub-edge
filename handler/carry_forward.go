@@ -84,6 +84,20 @@ func (c *registerCache) fill(p *utils.SafeJsonPayloads, now time.Time, maxAge ti
 	return filled
 }
 
+// liveKeys is every register the cache holds that is younger than maxAge,
+// i.e. what msp-edge has been sending lately.
+func (c *registerCache) liveKeys(now time.Time, maxAge time.Duration) map[string]bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make(map[string]bool, len(c.vals))
+	for k, cv := range c.vals {
+		if now.Sub(cv.at) <= maxAge {
+			out[k] = true
+		}
+	}
+	return out
+}
+
 // carryForward fills p from the cache (no-op with CARRY_FORWARD=false).
 func carryForward(p *utils.SafeJsonPayloads) {
 	if !carryForwardEnabled() {

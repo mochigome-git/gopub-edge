@@ -220,6 +220,22 @@ CYCLE_TIMEOUT_SEC=6
   over again, so a wrong anchor never stops data — it logs
   `anchor "…" not seen in 2000 messages`.
 
+### Weight rows wait for a full scan (case 9 / 10)
+
+The weight upload fires on the batch where the MCS weight triggers go OFF,
+but the slower PLCs (do, remarks, ink lot / model registers) and a late
+scale value may not have arrived in that batch. The row is now held until
+msp has re-sent every register it has been sending, then posted.
+
+```env
+CASE_PATCH_WAIT_SEC=5   # longest hold (default 5); 0 = post at once (old behaviour)
+```
+
+A held row is posted at once when a weight trigger turns ON again. While
+held, a channel whose weight wasn't captured during its trigger takes its
+own weight register's late value (never another channel's). Logs:
+`[patch-wait] ...`.
+
 ### Machine state case — when "running" counts
 
 `TRIGGER_DEVICE=m34,mcsState` tracks running / idle / downtime
