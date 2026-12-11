@@ -192,9 +192,10 @@ func deepCopyBuckets(src map[string]map[string]any) map[string]map[string]any {
 // the snapshot already has is never overwritten, so values the PLC writes
 // after the part is done (registers reset to 0, the next part's settings)
 // can't replace this part's. The first value that arrives for a missing
-// field is kept. Remarks/causes are the exception: a non-zero code that
-// arrives while held replaces a 0 (the reject of this part came late); a
-// non-zero code already held is never replaced or cleared.
+// field is kept. Remarks/causes are the exception: the latest non-zero
+// code wins, so a reject that arrives late or that the operator changes
+// (e.g. 6 -> 27) while held is posted as the new code; a 0 never replaces
+// or clears a held code.
 func mergeHeldBatch(s *session.Session) {
 	s.Mutex.Lock()
 	defer s.Mutex.Unlock()
@@ -212,8 +213,8 @@ func mergeHeldBatch(s *session.Session) {
 			switch {
 			case !has || old == nil:
 				snap[f] = v
-			case isRemarkField(f) && isZeroCode(old) && !isZeroCode(v):
-				snap[f] = v
+			case isRemarkField(f) && v != nil && !isZeroCode(v):
+				snap[f] = v // latest non-zero code wins (late or corrected)
 			}
 		}
 	}

@@ -153,3 +153,24 @@ func TestHeldRowNotOverwrittenAfterReset(t *testing.T) {
 		}
 	}
 }
+
+// The operator changes the code of a held reject: the new code is posted,
+// and a later 0 doesn't clear it.
+func TestHeldRemarkChangeIsReflected(t *testing.T) {
+	t.Setenv("CASE_PATCH_WAIT_SEC", "5")
+	seedCache("d1010", "d9999")
+	s := session.NewSession()
+	s.ProcessedPayloadsMap["ch1_remark"] = map[string]any{"ch1_remark": 6}
+	heldPatch(s, utils.NewSafeJsonPayloads(), msgs("d1010"), true, func() {})
+
+	s.ProcessedPayloadsMap["ch1_remark"] = map[string]any{"ch1_remark": 27}
+	heldPatch(s, utils.NewSafeJsonPayloads(), msgs("d1010"), true, func() {})
+	s.ProcessedPayloadsMap["ch1_remark"] = map[string]any{"ch1_remark": 0}
+	var got any
+	heldPatch(s, utils.NewSafeJsonPayloads(), msgs("d9999"), true, func() {
+		got = s.ProcessedPayloadsMap["ch1_remark"]["ch1_remark"]
+	})
+	if got != 27 {
+		t.Fatalf("ch1_remark = %v, want the changed code 27", got)
+	}
+}
