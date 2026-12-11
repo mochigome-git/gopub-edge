@@ -26,6 +26,26 @@ import (
 func handleHoldMCSCase(session *session.Session, jsonPayloads *utils.SafeJsonPayloads, messages []model.Message,
 	cfg config.AppConfig, rMsgJSONChan <-chan string) {
 
+	post := func() {
+		var case9PatchKeys = []string{
+			"ch1", "ch2", "ch3", "do", "weightch1_", "weightch2_", "weightch3_",
+			"ink_lot", "model_name", "lower_limit", "standard", "upper_limit", "target",
+			"ch1_remark", "ch2_remark", "ch3_remark",
+			"ch1_cause", "ch2_cause", "ch3_cause",
+		}
+
+		keys := resolvePatchKeys(session, case9PatchKeys)
+		processPatch(session, keys, cfg, func() {
+			session.Mutex.Lock()
+			session.IsProcessing = false
+			session.DoFrozen = false // resume tracking the latest do for the next fill
+			session.Mutex.Unlock()
+		}, rMsgJSONChan, nil)
+	}
+	// A row held for a full scan (patch_wait.go) goes out before the next
+	// part's data can mix into it.
+	flushHeldIfNewPart(session, jsonPayloads, post)
+
 	// 1. Watch the filling triggers (d150/d450/d750). Reaching
 	//    NUMBERofSTATE marks a fill in progress; FillArmed latches it so we
 	//    can catch the end of that fill below.
@@ -96,23 +116,7 @@ func handleHoldMCSCase(session *session.Session, jsonPayloads *utils.SafeJsonPay
 	// 3. Same as weightmcs: the MCS upload trigger (CASE_7_TRIGGER_WEIGHING_*)
 	//    alone decides when to fire.
 	processWeightTriggers(session, jsonPayloads, messages)
-	if shouldPatch("case9", true, session) {
-
-		var case9PatchKeys = []string{
-			"ch1", "ch2", "ch3", "do", "weightch1_", "weightch2_", "weightch3_",
-			"ink_lot", "model_name", "lower_limit", "standard", "upper_limit", "target",
-			"ch1_remark", "ch2_remark", "ch3_remark",
-			"ch1_cause", "ch2_cause", "ch3_cause",
-		}
-
-		keys := resolvePatchKeys(session, case9PatchKeys)
-		processPatch(session, keys, cfg, func() {
-			session.Mutex.Lock()
-			session.IsProcessing = false
-			session.DoFrozen = false // resume tracking the latest do for the next fill
-			session.Mutex.Unlock()
-		}, rMsgJSONChan, nil)
-	}
+	heldPatch(session, jsonPayloads, messages, shouldPatch("case9", true, session), post)
 }
 
 // readHoldMCSDo returns {newKey: value} for every CASE_6_DO_<newKey>=<reg>
@@ -138,6 +142,23 @@ func readHoldMCSDo(jsonPayloads *utils.SafeJsonPayloads) map[string]any {
 // list automatically.
 func handleWeightMCSCase(session *session.Session, jsonPayloads *utils.SafeJsonPayloads, messages []model.Message,
 	cfg config.AppConfig, rMsgJSONChan <-chan string) {
+
+	post := func() {
+		fillChannelsFromLatest(session)
+
+		var case10PatchKeys = []string{
+			"ch1_", "ch2_", "ch3_", "vacuum", "weightch1_", "weightch2_", "weightch3_",
+			"counterch_", "ink_lot", "model_name", "lower_limit", "standard", "upper_limit", "target",
+			"ch1_remark", "ch2_remark", "ch3_remark",
+			"ch1_cause", "ch2_cause", "ch3_cause",
+		}
+
+		keys := resolvePatchKeys(session, case10PatchKeys)
+		processPatch(session, keys, cfg, func() { session.IsProcessing = false }, rMsgJSONChan, nil)
+	}
+	// A row held for a full scan (patch_wait.go) goes out before the next
+	// part's data can mix into it.
+	flushHeldIfNewPart(session, jsonPayloads, post)
 
 	// Process to handling counter when ch1 started
 	processChannelTrigger("CASE_4_TRIGGER_CH1", "counterch_", jsonPayloads, messages, session)
@@ -167,20 +188,7 @@ func handleWeightMCSCase(session *session.Session, jsonPayloads *utils.SafeJsonP
 	// Check if all weight triggers (CH1, CH2, CH3) are inactive, but were previously active
 
 	processWeightTriggers(session, jsonPayloads, messages)
-	if shouldPatch("case10", true, session) {
-		fillChannelsFromLatest(session)
-
-		var case10PatchKeys = []string{
-			"ch1_", "ch2_", "ch3_", "vacuum", "weightch1_", "weightch2_", "weightch3_",
-			"counterch_", "ink_lot", "model_name", "lower_limit", "standard", "upper_limit", "target",
-			"ch1_remark", "ch2_remark", "ch3_remark",
-			"ch1_cause", "ch2_cause", "ch3_cause",
-		}
-
-		keys := resolvePatchKeys(session, case10PatchKeys)
-		processPatch(session, keys, cfg, func() { session.IsProcessing = false }, rMsgJSONChan, nil)
-	}
-
+	heldPatch(session, jsonPayloads, messages, shouldPatch("case10", true, session), post)
 }
 
 // resolvePatchKeys filters fixedKeys down to only those present in

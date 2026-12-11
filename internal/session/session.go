@@ -36,6 +36,13 @@ type Session struct {
 	ChannelLatest map[string]map[string]any
 	ChannelOn     map[string]bool
 
+	// CASE 9/10: upload row held until msp has re-sent every register
+	// (handler/patch_wait.go). Not persisted: a restart posts nothing held.
+	PatchHeld      bool
+	PatchHeldSince time.Time
+	PatchExpect    map[string]bool
+	PatchFresh     map[string]bool
+
 	// ── job case (充填記録書) ──────────────────────────────────────
 	JobInProgress bool      // true between button ON and OFF
 	JobStartedAt  time.Time // captured at the ON edge, read back at OFF
