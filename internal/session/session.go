@@ -42,6 +42,7 @@ type Session struct {
 	PatchHeldSince time.Time
 	PatchExpect    map[string]bool
 	PatchFresh     map[string]bool
+	PatchSnapshot  map[string]map[string]any // row frozen at hold start, gaps filled while held
 
 	// ── job case (充填記録書) ──────────────────────────────────────
 	JobInProgress bool      // true between button ON and OFF

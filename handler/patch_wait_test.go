@@ -119,3 +119,37 @@ func TestHeldRowTakesOwnLateWeightOnly(t *testing.T) {
 		t.Fatal("ch2 got a weight from another channel")
 	}
 }
+
+// Values the PLC writes after the part (reset to 0, next settings) must not
+// overwrite the held row; missing fields are filled with the first value.
+func TestHeldRowNotOverwrittenAfterReset(t *testing.T) {
+	t.Setenv("CASE_PATCH_WAIT_SEC", "5")
+	seedCache("d1010", "d9999")
+	s := session.NewSession()
+	s.ProcessedPayloadsMap["do1"] = map[string]any{"do1": 10.0}
+	s.ProcessedPayloadsMap["ch1_remark"] = map[string]any{"ch1_remark": 6}
+	s.ProcessedPayloadsMap["ch2_remark"] = map[string]any{"ch2_remark": 0}
+	heldPatch(s, utils.NewSafeJsonPayloads(), msgs("d1010"), true, func() {})
+
+	// next batch: do reset to 0, ch1 remark cleared, ch2 reject arrives
+	// late, ink_lot appears for the first time
+	s.ProcessedPayloadsMap["do1"] = map[string]any{"do1": 0.0}
+	s.ProcessedPayloadsMap["ch1_remark"] = map[string]any{"ch1_remark": 0}
+	s.ProcessedPayloadsMap["ch2_remark"] = map[string]any{"ch2_remark": 27}
+	s.ProcessedPayloadsMap["ink_lot"] = map[string]any{"ink_lot": "6L171CL"}
+	heldPatch(s, utils.NewSafeJsonPayloads(), msgs("d1010"), true, func() {})
+
+	// later batch: ink_lot changes (next lot) — first value is kept
+	s.ProcessedPayloadsMap["ink_lot"] = map[string]any{"ink_lot": "7A000AA"}
+	var got map[string]map[string]any
+	heldPatch(s, utils.NewSafeJsonPayloads(), msgs("d9999"), true, func() {
+		got = deepCopyBuckets(s.ProcessedPayloadsMap)
+	})
+
+	want := map[string]any{"do1": 10.0, "ch1_remark": 6, "ch2_remark": 27, "ink_lot": "6L171CL"}
+	for k, v := range want {
+		if got[k][k] != v {
+			t.Errorf("%s = %v, want %v", k, got[k][k], v)
+		}
+	}
+}

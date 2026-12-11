@@ -27,9 +27,14 @@ import (
 // until every register that msp-edge has been sending (the carry-forward
 // cache) has been received again, fresh, since the hold started, i.e. msp
 // has gone round all of them once. Then the row is posted. A hold never
-// lasts longer than CASE_PATCH_WAIT_SEC (default 5 s), and is posted at once
+// lasts longer than CASE_PATCH_WAIT_SEC (default 5 s, a safety cap: it
+// normally ends after one round of msp), and is posted at once
 // if a weight trigger turns ON again (the next part has started).
 // CASE_PATCH_WAIT_SEC=0 turns the hold off (post at once, old behaviour).
+//
+// Nothing read during the hold overwrites the row: the row is frozen when
+// the upload becomes ready and the hold only fills fields that were still
+// missing (mergeHeldBatch), so a reset after the part can't change it.
 //
 // While held, a channel whose weight was not captured while its trigger
 // was ON takes its OWN weight register's value if it arrives non-zero now.
@@ -66,6 +71,9 @@ func heldPatch(s *session.Session, p *utils.SafeJsonPayloads, messages []model.M
 		s.PatchHeldSince = now
 		s.PatchExpect = batchCache.liveKeys(now, carryMaxAge())
 		s.PatchFresh = map[string]bool{}
+		s.Mutex.Lock()
+		s.PatchSnapshot = deepCopyBuckets(s.ProcessedPayloadsMap)
+		s.Mutex.Unlock()
 		log.Printf("[patch-wait] upload ready; waiting for %d register(s) to arrive again (max %s)",
 			len(s.PatchExpect), patchWaitMax())
 		// this batch's own fresh registers already count
@@ -75,6 +83,7 @@ func heldPatch(s *session.Session, p *utils.SafeJsonPayloads, messages []model.M
 		s.PatchFresh[strings.ToLower(m.Address)] = true
 	}
 	fillHeldWeights(s, p)
+	mergeHeldBatch(s)
 
 	missing := 0
 	for k := range s.PatchExpect {
@@ -117,6 +126,16 @@ func flushHeldIfNewPart(s *session.Session, p *utils.SafeJsonPayloads, post func
 }
 
 func releaseHeld(s *session.Session) {
+	// post exactly what was frozen when the upload became ready, plus the
+	// gaps filled while held (see mergeHeldBatch)
+	if s.PatchSnapshot != nil {
+		s.Mutex.Lock()
+		for k, v := range s.PatchSnapshot {
+			s.ProcessedPayloadsMap[k] = v
+		}
+		s.Mutex.Unlock()
+	}
+	s.PatchSnapshot = nil
 	s.PatchHeld = false
 	s.PatchExpect = nil
 	s.PatchFresh = nil
@@ -154,4 +173,57 @@ func fillHeldWeights(s *session.Session, p *utils.SafeJsonPayloads) {
 		bucket[field] = f
 		log.Printf("[patch-wait] %s arrived after its trigger: %v", field, f)
 	}
+}
+
+func deepCopyBuckets(src map[string]map[string]any) map[string]map[string]any {
+	out := make(map[string]map[string]any, len(src))
+	for k, b := range src {
+		cp := make(map[string]any, len(b))
+		for f, v := range b {
+			cp[f] = v
+		}
+		out[k] = cp
+	}
+	return out
+}
+
+// mergeHeldBatch folds what this held batch put in the session into the
+// snapshot taken when the upload became ready. It only FILLS GAPS: a field
+// the snapshot already has is never overwritten, so values the PLC writes
+// after the part is done (registers reset to 0, the next part's settings)
+// can't replace this part's. The first value that arrives for a missing
+// field is kept. Remarks/causes are the exception: a non-zero code that
+// arrives while held replaces a 0 (the reject of this part came late); a
+// non-zero code already held is never replaced or cleared.
+func mergeHeldBatch(s *session.Session) {
+	s.Mutex.Lock()
+	defer s.Mutex.Unlock()
+	if s.PatchSnapshot == nil {
+		return
+	}
+	for k, cur := range s.ProcessedPayloadsMap {
+		snap, ok := s.PatchSnapshot[k]
+		if !ok {
+			snap = map[string]any{}
+			s.PatchSnapshot[k] = snap
+		}
+		for f, v := range cur {
+			old, has := snap[f]
+			switch {
+			case !has || old == nil:
+				snap[f] = v
+			case isRemarkField(f) && isZeroCode(old) && !isZeroCode(v):
+				snap[f] = v
+			}
+		}
+	}
+}
+
+func isRemarkField(f string) bool {
+	return strings.HasSuffix(f, "_remark") || strings.HasSuffix(f, "_cause")
+}
+
+func isZeroCode(v any) bool {
+	n, ok := utils.RemarkToInt(v)
+	return ok && n == 0
 }
