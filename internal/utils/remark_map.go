@@ -112,9 +112,14 @@ func RemarkMapping(jsonPayloads *SafeJsonPayloads, session *session.Session) {
 	}
 
 	remarks := map[string]int{}
+	// fresh: the value was received in this batch, not filled in by
+	// carry-forward (handler/carry_forward.go). Only a fresh 0 may count
+	// toward clearing a latched fault, see below.
+	fresh := map[string]bool{}
 	for reg, key := range remarkRegisters {
 		if code, ok := lookup(reg); ok {
 			remarks[key] = code
+			fresh[key] = !jsonPayloads.IsCarried(reg)
 		}
 	}
 	causes := map[string]int{}
@@ -135,6 +140,15 @@ func RemarkMapping(jsonPayloads *SafeJsonPayloads, session *session.Session) {
 			}
 		}
 		if prev > 0 && val == 0 {
+			// Count only a 0 the PLC actually sent. Carry-forward repeats
+			// the last d26/d27/d28 into every batch, and weightmcs cuts a
+			// batch on the fast MCS PLC's anchor, so a carried 0 arrives
+			// many times per second: it cleared the reject after a few
+			// milliseconds, long before the weighing upload that should
+			// carry it (no rejects or print tests posted since Dec 2026).
+			if !fresh[key] {
+				continue // remark (and its cause) stay latched
+			}
 			session.RemarkNormalStreak[key]++
 			if session.RemarkNormalStreak[key] < NormalConfirmCycles {
 				continue // remark (and its cause) stay latched

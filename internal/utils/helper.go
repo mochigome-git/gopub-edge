@@ -6,6 +6,7 @@ import (
 	"gopub-edge/model"
 	"os"
 	"strings"
+	"sync"
 )
 
 // Helper function to compares and updates values in a nested map based on the provided keys.
@@ -255,18 +256,61 @@ func ConvertAndStoreMultiStringRegisterFields(jsonPayloads *SafeJsonPayloads) {
 
 	var allUsedKeys []string
 	for _, prefix := range []string{"CASE_9_", "CASE_10_"} {
-		fields, usedKeys := ReadDiscoveredMultiRegisterFields(
-			jsonPayloads, prefix, typeMarkers, maxLenOverrides,
-		)
-		for key, val := range fields {
-			jsonPayloads.Set(key, val)
+		for _, spec := range DiscoverMultiRegisterSpecs(prefix, typeMarkers) {
+			val, used := ReadMultiRegisterString(jsonPayloads, spec.EnvPrefix, spec.MaxIdx, maxLenOverrides[spec.OutputKey])
+			allUsedKeys = append(allUsedKeys, used...)
+			if len(used) == 0 {
+				continue // field not in this batch at all
+			}
+			if out, ok := lastCompleteStrings.resolve(spec, len(used), val); ok {
+				jsonPayloads.Set(spec.OutputKey, out)
+			}
 		}
-		allUsedKeys = append(allUsedKeys, usedKeys...)
 	}
 
 	for _, key := range allUsedKeys {
 		jsonPayloads.Delete(key)
 	}
+}
+
+// lastCompleteStrings remembers each multi-register text field (ink_lot,
+// model_name, ...) as last decoded from ALL its registers. A batch that
+// holds only some of them (split batch, or a register that stopped being
+// re-sent and aged out of carry-forward) decodes to a cut-off value such
+// as "6L17L" for "6L171CL" or "HDN-IC" for "HD119-N-IC"; such a batch
+// gets the last complete value instead (the partial decode only until a
+// complete one has been seen since start).
+var lastCompleteStrings = &completeStringCache{vals: map[string]string{}}
+
+type completeStringCache struct {
+	mu   sync.Mutex
+	vals map[string]string
+}
+
+// resolve returns the value to store for spec given a decode from `used`
+// of its registers.
+func (c *completeStringCache) resolve(spec MultiRegisterSpec, used int, val string) (string, bool) {
+	configured := 0
+	for i := 0; i <= spec.MaxIdx; i++ {
+		if os.Getenv(fmt.Sprintf("%s%d", spec.EnvPrefix, i)) != "" {
+			configured++
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if used >= configured {
+		if val == "" {
+			return "", false // decoded blank: PLC hasn't written it
+		}
+		c.vals[spec.EnvPrefix] = val
+		return val, true
+	}
+	if prev, ok := c.vals[spec.EnvPrefix]; ok {
+		return prev, true
+	}
+	// never seen complete since start: the partial decode is still better
+	// than nothing (old behaviour)
+	return val, val != ""
 }
 
 func StoreFlattenedPayloadToSession(jsonPayloads *SafeJsonPayloads, session *session.Session) {

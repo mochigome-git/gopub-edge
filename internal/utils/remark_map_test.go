@@ -57,3 +57,45 @@ func TestCauseLatchedWithRemark(t *testing.T) {
 		t.Fatal("cause kept after remark cleared")
 	}
 }
+
+// Carry-forward fills d26 into every batch with its last value. A carried 0
+// is not a new normal reading and must not clear a latched reject, however
+// many batches repeat it before the upload.
+func TestCarriedZeroDoesNotClearReject(t *testing.T) {
+	s := session.NewSession()
+
+	cycle(s, 6, 0) // dropped part (code 6), received fresh
+	if v, _ := held(s, "ch1_remark"); v != 6 {
+		t.Fatalf("remark = %v, want 6", v)
+	}
+
+	cycle(s, 0, 0) // the PLC really sent 0 once
+	for i := 0; i < NormalConfirmCycles*20; i++ {
+		p := NewSafeJsonPayloads()
+		p.SetCarried("d26", 0.0)
+		RemarkMapping(p, s)
+	}
+	if v, _ := held(s, "ch1_remark"); v != 6 {
+		t.Fatalf("carried zeros cleared the reject: remark = %v, want 6", v)
+	}
+
+	// Fresh zeros still clear it after NormalConfirmCycles in total.
+	for i := 0; i < NormalConfirmCycles-1; i++ {
+		cycle(s, 0, 0)
+	}
+	if v, _ := held(s, "ch1_remark"); v != 0 {
+		t.Fatalf("remark = %v, want 0 after %d fresh zeros", v, NormalConfirmCycles)
+	}
+}
+
+// With no reject latched, a carried value is still stored, so the channel
+// keeps reporting a remark (good_count/total_count depend on it).
+func TestCarriedRemarkStillReported(t *testing.T) {
+	s := session.NewSession()
+	p := NewSafeJsonPayloads()
+	p.SetCarried("d26", 0.0)
+	RemarkMapping(p, s)
+	if v, ok := held(s, "ch1_remark"); !ok || v != 0 {
+		t.Fatalf("remark = %v (%v), want 0 present", v, ok)
+	}
+}
