@@ -47,6 +47,7 @@ type persisted struct {
 	JobEndedAt        time.Time                 `json:"job_ended_at,omitempty"`
 	JobStartedFromPLC bool                      `json:"job_started_from_plc,omitempty"`
 	JobEndedFromPLC   bool                      `json:"job_ended_from_plc,omitempty"`
+	JobStaleEnd       time.Time                 `json:"job_stale_end,omitempty"`
 	JobFields         map[string]map[string]any `json:"job_fields,omitempty"`
 	JobPreStart       map[string]string         `json:"job_pre_start,omitempty"`
 	JobFromPreStart   map[string]bool           `json:"job_from_pre_start,omitempty"`
@@ -88,6 +89,7 @@ func (s *Session) snapshotLocked(now time.Time) persisted {
 		JobEndedAt:        s.JobEndedAt,
 		JobStartedFromPLC: s.JobStartedFromPLC,
 		JobEndedFromPLC:   s.JobEndedFromPLC,
+		JobStaleEnd:       s.JobStaleEnd,
 		JobPreStart:       copyMap(s.JobPreStart),
 		JobFromPreStart:   copyMap(s.JobFromPreStart),
 
@@ -127,6 +129,7 @@ func (s *Session) restoreLocked(p persisted) {
 	s.JobEndedAt = p.JobEndedAt
 	s.JobStartedFromPLC = p.JobStartedFromPLC
 	s.JobEndedFromPLC = p.JobEndedFromPLC
+	s.JobStaleEnd = p.JobStaleEnd
 	s.JobPreStart = p.JobPreStart
 	s.JobFromPreStart = p.JobFromPreStart
 	for k, v := range p.JobFields {
