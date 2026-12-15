@@ -36,6 +36,15 @@ type Session struct {
 	ChannelLatest map[string]map[string]any
 	ChannelOn     map[string]bool
 
+	// RemarkPosted: per chN_remark, the non-zero code the last row went out
+	// with, until the PLC reads 0 (fresh) on that channel again. A code the
+	// PLC still shows after its row was posted is not latched a second time
+	// (internal/utils/remark_map.go).
+	RemarkPosted map[string]int
+	// RemarkLive: last remark code the PLC sent per chN_remark (for logging
+	// changes only).
+	RemarkLive map[string]int
+
 	// CASE 9/10: upload row held until msp has re-sent every register
 	// (handler/patch_wait.go). Not persisted: a restart posts nothing held.
 	PatchHeld      bool
@@ -132,6 +141,8 @@ func NewSession() *Session {
 		PrevWeightValueCh3: new(float64),
 		AllSuccessZero:     false,
 		RemarkNormalStreak: make(map[string]int),
+		RemarkPosted:       make(map[string]int),
+		RemarkLive:         make(map[string]int),
 	}
 }
 

@@ -45,17 +45,30 @@ func TestCauseLatchedWithRemark(t *testing.T) {
 		t.Fatalf("cause dropped while reject held: %v", v)
 	}
 
-	// Remark goes back to 0: cause stays until the remark clears.
-	for i := 0; i < NormalConfirmCycles-1; i++ {
+	// Remark goes back to 0: reject and cause stay until the row is posted.
+	for i := 0; i < NormalConfirmCycles*20; i++ {
 		cycle(s, 0, 0)
 		if v, _ := held(s, "ch1_cause"); v != 2 {
-			t.Fatalf("cycle %d: cause dropped before remark cleared: %v", i, v)
+			t.Fatalf("cycle %d: cause dropped before the row was posted: %v", i, v)
 		}
 	}
+	post(s)
 	cycle(s, 0, 0)
 	if _, ok := held(s, "ch1_cause"); ok {
-		t.Fatal("cause kept after remark cleared")
+		t.Fatal("cause kept after the row was posted")
 	}
+}
+
+// post does what processPatch does after publishing a row.
+func post(s *session.Session) {
+	data := map[string]any{}
+	for _, key := range []string{"ch1_remark", "ch1_cause"} {
+		if v, ok := held(s, key); ok {
+			data[key] = v
+		}
+		delete(s.ProcessedPayloadsMap, key)
+	}
+	MarkRemarksPosted(s, data)
 }
 
 // Carry-forward fills d26 into every batch with its last value. A carried 0
@@ -79,12 +92,64 @@ func TestCarriedZeroDoesNotClearReject(t *testing.T) {
 		t.Fatalf("carried zeros cleared the reject: remark = %v, want 6", v)
 	}
 
-	// Fresh zeros still clear it after NormalConfirmCycles in total.
-	for i := 0; i < NormalConfirmCycles-1; i++ {
+	// Fresh zeros don't clear it either: it stays until the row is posted.
+	for i := 0; i < NormalConfirmCycles*20; i++ {
 		cycle(s, 0, 0)
 	}
+	if v, _ := held(s, "ch1_remark"); v != 6 {
+		t.Fatalf("fresh zeros cleared the reject: remark = %v, want 6", v)
+	}
+}
+
+// Cycle mode cuts a batch on every fast MCS scan: a reject the PLC shows
+// for a moment and resets must still reach the weight row (it was cleared
+// to 0 after 5 batches, about a second, long before the upload).
+func TestShortRejectReachesRow(t *testing.T) {
+	s := session.NewSession()
+	cycle(s, 0, 0)
+	cycle(s, 27, 0) // print test, one scan only
+	for i := 0; i < 500; i++ {
+		cycle(s, 0, 0)
+	}
+	if v, _ := held(s, "ch1_remark"); v != 27 {
+		t.Fatalf("remark = %v, want 27 at upload", v)
+	}
+	post(s)
+	cycle(s, 0, 0)
 	if v, _ := held(s, "ch1_remark"); v != 0 {
-		t.Fatalf("remark = %v, want 0 after %d fresh zeros", v, NormalConfirmCycles)
+		t.Fatalf("next row remark = %v, want 0", v)
+	}
+}
+
+// A code the PLC still shows after its row went out is not posted again
+// with the next row; it counts again once the PLC has read 0.
+func TestPostedRejectNotRepeated(t *testing.T) {
+	s := session.NewSession()
+	cycle(s, 6, 0)
+	post(s)
+	for i := 0; i < 10; i++ {
+		cycle(s, 6, 0) // PLC still shows the posted code
+	}
+	if v, _ := held(s, "ch1_remark"); v != 0 {
+		t.Fatalf("posted reject repeated: remark = %v, want 0", v)
+	}
+	// carried 0 does not re-arm, a fresh 0 does
+	p := NewSafeJsonPayloads()
+	p.SetCarried("d26", 0.0)
+	RemarkMapping(p, s)
+	cycle(s, 6, 0)
+	if v, _ := held(s, "ch1_remark"); v != 0 {
+		t.Fatalf("carried 0 re-armed: remark = %v, want 0", v)
+	}
+	cycle(s, 0, 0)
+	cycle(s, 6, 0) // a new reject with the same code
+	if v, _ := held(s, "ch1_remark"); v != 6 {
+		t.Fatalf("new reject after reset: remark = %v, want 6", v)
+	}
+	post(s)
+	cycle(s, 27, 0) // a different code is a new reject straight away
+	if v, _ := held(s, "ch1_remark"); v != 27 {
+		t.Fatalf("different code: remark = %v, want 27", v)
 	}
 }
 
