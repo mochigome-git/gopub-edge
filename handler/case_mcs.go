@@ -77,7 +77,7 @@ func handleHoldMCSCase(session *session.Session, jsonPayloads *utils.SafeJsonPay
 
 	utils.ChangeName(jsonPayloads)
 	utils.ConvertAndStoreMultiStringRegisterFields(jsonPayloads)
-	utils.RemarkMapping(jsonPayloads, session)
+	utils.RemarkMapping(jsonPayloads, session, uploadActive(session, jsonPayloads))
 	utils.StoreFlattenedPayloadToSession(jsonPayloads, session)
 
 	ch1, ok1 := jsonPayloads.GetFloat64(os.Getenv("CASE_6_TRIGGER_ch1"))
@@ -186,7 +186,7 @@ func handleWeightMCSCase(session *session.Session, jsonPayloads *utils.SafeJsonP
 
 	utils.ChangeName(jsonPayloads)
 	utils.ConvertAndStoreMultiStringRegisterFields(jsonPayloads)
-	utils.RemarkMapping(jsonPayloads, session)
+	utils.RemarkMapping(jsonPayloads, session, uploadActive(session, jsonPayloads))
 	utils.StoreFlattenedPayloadToSession(jsonPayloads, session)
 
 	// Process CH1, CH2, CH3 Weight Triggers
@@ -350,4 +350,26 @@ func processWeightTriggers(session *session.Session, jsonPayloads *utils.SafeJso
 
 	// Wait for all goroutines to finish
 	wg.Wait()
+}
+
+// uploadActive reports whether the part's weight upload has started and
+// its row is not posted yet: a weighing trigger (CASE_7_TRIGGER_WEIGHING_*)
+// reads 1 in this batch (fresh), one was ON since the last post, or the row
+// is held (patch_wait.go). The PLC ladder clears the remarks when the upload
+// is pressed, so from here on a 0 must not replace the stored remark (see
+// utils.RemarkMapping). Call it before processWeightTriggers.
+func uploadActive(s *session.Session, p *utils.SafeJsonPayloads) bool {
+	if s.PatchHeld || s.PrevWeightTriggerCh1 || s.PrevWeightTriggerCh2 || s.PrevWeightTriggerCh3 {
+		return true
+	}
+	for _, env := range []string{"CASE_7_TRIGGER_WEIGHING_CH1", "CASE_7_TRIGGER_WEIGHING_CH2", "CASE_7_TRIGGER_WEIGHING_CH3"} {
+		key := strings.ToLower(os.Getenv(env))
+		if key == "" {
+			continue
+		}
+		if v, ok := freshGet(p, key); ok && isOne(v) {
+			return true
+		}
+	}
+	return false
 }

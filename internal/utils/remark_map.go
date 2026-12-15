@@ -3,8 +3,10 @@ package utils
 import (
 	"encoding/json"
 	"log"
+	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopub-edge/internal/session"
 )
@@ -100,22 +102,33 @@ const NormalConfirmCycles = 5
 // RemarkMapping turns d26/d27/d28 (and causes d57/d58/d59) into
 // ch1/ch2/ch3_remark (and _cause) in the session.
 //
-// A non-zero code is STORED until the weight row that carries it has been
-// posted (processPatch then deletes the bucket). Zeros the PLC sends after
-// it, fresh or carried, never clear it.
+// uploading: the part's weight upload has started (a weighing trigger is
+// ON, or was ON and the row is not posted yet). The caller decides it, see
+// handler/case_mcs.go.
 //
-// Before the Nov 2026 revamp a reject was cleared after 5 normal batches.
-// The legacy burst flusher cut a batch about every 2 s, so a reject stayed
-// stored about 10 s, enough to reach the upload. Cycle mode cuts a batch on
-// every scan of the fast MCS PLC, so the same 5 normal readings came within
-// about a second: a code the PLC showed only briefly (it resets d26-d28
-// after the part) was cleared to 0 before the weight upload, and the row
-// went out as good.
+// The PLC ladder clears d26-d28 (and the causes) as soon as the upload is
+// pressed, before the row has gone out. So:
+//
+//   - While uploading, the stored code and its cause are protected: a 0
+//     from the PLC never replaces them. A new non-zero code still does.
+//     They stay until processPatch posts the row and deletes the bucket.
+//   - Before the upload, the stored code follows the PLC, so an operator
+//     who clears a wrong remark to 0 on purpose gets a good part. The 0 is
+//     taken only after it has stayed 0 for RemarkClearGrace with no upload
+//     starting meanwhile: msp may read d26-d28 a moment before it reads the
+//     upload trigger, so the clear made by the upload itself can arrive one
+//     batch before the trigger does.
+//   - Carried values (carry-forward) never clear a stored code.
+//
+// Before the Nov 2026 revamp a reject was cleared after 5 normal batches;
+// with ~2 s burst batches that kept it ~10 s, past the upload. Cycle mode
+// cuts a batch on every fast MCS scan, so the clear made by the upload
+// press wiped the code in about a second and every row went out as good.
 //
 // To not post the same reject twice, a code that already went out with a
 // row is not stored again while the PLC still shows it; the PLC has to read
 // 0 on that channel (fresh) before the same code counts as a new reject.
-func RemarkMapping(jsonPayloads *SafeJsonPayloads, session *session.Session) {
+func RemarkMapping(jsonPayloads *SafeJsonPayloads, session *session.Session, uploading bool) {
 	lookup := func(key string) (int, bool) {
 		v, ok := jsonPayloads.GetAny(key)
 		if !ok || v == nil {
@@ -146,9 +159,18 @@ func RemarkMapping(jsonPayloads *SafeJsonPayloads, session *session.Session) {
 		}
 	}
 
+	now := remarkNow()
 	session.Mutex.Lock()
 	if session.RemarkPosted == nil {
 		session.RemarkPosted = make(map[string]int)
+	}
+	if session.RemarkClearSince == nil {
+		session.RemarkClearSince = make(map[string]time.Time)
+	}
+	if uploading {
+		for k := range session.RemarkClearSince {
+			delete(session.RemarkClearSince, k) // the 0 was the upload's own clear
+		}
 	}
 	for key, val := range remarks {
 		if fresh[key] {
@@ -170,8 +192,24 @@ func RemarkMapping(jsonPayloads *SafeJsonPayloads, session *session.Session) {
 			}
 		}
 		if prev > 0 && val == 0 {
-			continue // reject (and its cause) stay stored until the row is posted
+			if !fresh[key] || uploading {
+				// carried 0, or the ladder's clear on upload: keep the code
+				delete(session.RemarkClearSince, key)
+				continue
+			}
+			// a 0 the PLC sent before the upload: an operator clear once
+			// it has held for the grace period
+			since, pending := session.RemarkClearSince[key]
+			if !pending {
+				session.RemarkClearSince[key] = now
+				continue
+			}
+			if now.Sub(since) < RemarkClearGrace() {
+				continue
+			}
+			log.Printf("[Remark] %s cleared to 0 before upload (was %d)", key, prev)
 		}
+		delete(session.RemarkClearSince, key)
 		session.ProcessedPayloadsMap[key] = map[string]any{key: val}
 		latchCause(session, remarkToCause[key], val, causes)
 	}
@@ -183,6 +221,23 @@ func RemarkMapping(jsonPayloads *SafeJsonPayloads, session *session.Session) {
 	for reg := range causeRegisters {
 		jsonPayloads.Delete(reg)
 	}
+}
+
+// remarkNow is time.Now, replaceable in tests.
+var remarkNow = time.Now
+
+// RemarkClearGrace is how long a 0 must hold, with no upload starting,
+// before it clears a stored remark (REMARK_CLEAR_GRACE_SEC, default 2).
+func RemarkClearGrace() time.Duration {
+	v := strings.TrimSpace(os.Getenv("REMARK_CLEAR_GRACE_SEC"))
+	if v == "" {
+		return 2 * time.Second
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || f < 0 {
+		return 2 * time.Second
+	}
+	return time.Duration(f * float64(time.Second))
 }
 
 // MarkRemarksPosted records the non-zero remark codes a row was just posted
