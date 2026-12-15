@@ -8,6 +8,7 @@ import (
 	"gopub-edge/config"
 	"gopub-edge/internal/app"
 	"gopub-edge/internal/session"
+	"gopub-edge/internal/utils"
 	"gopub-edge/patch"
 )
 
@@ -148,9 +149,7 @@ func processPatchOpts(session *session.Session, src map[string]map[string]any, k
 	for _, key := range keys {
 		delete(src, key)
 	}
-	for key := range session.RemarkNormalStreak {
-		delete(session.RemarkNormalStreak, key)
-	}
+	utils.MarkRemarksPosted(session, data)
 	session.Mutex.Unlock()
 
 	// Always reset weight triggers

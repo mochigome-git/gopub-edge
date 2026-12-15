@@ -35,12 +35,14 @@ func handleHoldMCSCase(session *session.Session, jsonPayloads *utils.SafeJsonPay
 		}
 
 		keys := resolvePatchKeys(session, case9PatchKeys)
-		processPatch(session, keys, cfg, func() {
+		// keep the input queue: batches queued behind this post (a remark,
+		// the next part's trigger) must still be processed
+		processPatchOpts(session, session.ProcessedPayloadsMap, keys, cfg, func() {
 			session.Mutex.Lock()
 			session.IsProcessing = false
 			session.DoFrozen = false // resume tracking the latest do for the next fill
 			session.Mutex.Unlock()
-		}, rMsgJSONChan, nil)
+		}, rMsgJSONChan, nil, false)
 	}
 	// A row held for a full scan (patch_wait.go) goes out before the next
 	// part's data can mix into it.
@@ -154,7 +156,10 @@ func handleWeightMCSCase(session *session.Session, jsonPayloads *utils.SafeJsonP
 		}
 
 		keys := resolvePatchKeys(session, case10PatchKeys)
-		processPatch(session, keys, cfg, func() { session.IsProcessing = false }, rMsgJSONChan, nil)
+		// keep the input queue: batches queued behind this post (a remark,
+		// the next part's trigger) must still be processed
+		processPatchOpts(session, session.ProcessedPayloadsMap, keys, cfg,
+			func() { session.IsProcessing = false }, rMsgJSONChan, nil, false)
 	}
 	// A row held for a full scan (patch_wait.go) goes out before the next
 	// part's data can mix into it.
