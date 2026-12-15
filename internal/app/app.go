@@ -9,7 +9,6 @@ import (
 
 	"gopub-edge/config"
 
-	MCP "github.com/mochigome-git/msp-go/pkg/mcp"
 	PLC "github.com/mochigome-git/msp-go/pkg/plc/mitsubishi"
 	PLC_Utils "github.com/mochigome-git/msp-go/pkg/utils"
 )
@@ -18,14 +17,17 @@ import (
 type Application struct {
 	cfg    config.PlcConfig
 	logger *log.Logger
-	client MCP.Client
+	client *PLC.MSPClient
 	fx     bool
 }
 
 // NewApplication initializes the PLC client and creates a new Application instance
 func NewApplication(cfg config.PlcConfig, logger *log.Logger) (*Application, error) {
 	// Init PLC connection
-	if err := PLC.InitMSPClient(cfg.PlcHost, cfg.PlcPort); err != nil {
+	// msp-go v1.4.1 removed the package-level InitMSPClient/BatchWrite
+	// singleton; the client is now owned by the Application.
+	client, err := PLC.NewMSPClient(cfg.PlcHost, cfg.PlcPort)
+	if err != nil {
 		return nil, fmt.Errorf("init PLC failed: %w", err)
 	}
 	logger.Printf("Start communicating with PLC at %s", cfg.PlcHost)
@@ -33,6 +35,7 @@ func NewApplication(cfg config.PlcConfig, logger *log.Logger) (*Application, err
 	return &Application{
 		cfg:    cfg,
 		logger: logger,
+		client: client,
 		//fx:     cfg.Fx, // Use Fx from config if needed
 	}, nil
 }
@@ -56,7 +59,7 @@ func (a *Application) writeDataWithContext(ctx context.Context, device PLC_Utils
 		return ctx.Err()
 	default:
 		// Call your WriteData method directly
-		return PLC.BatchWrite(device.DeviceType, device.DeviceNumber, data, device.NumberRegisters, a.logger)
+		return a.client.BatchWrite(device.DeviceType, device.DeviceNumber, data, device.NumberRegisters, a.logger)
 	}
 }
 
