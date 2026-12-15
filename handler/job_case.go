@@ -60,6 +60,17 @@ func handleJobCase(
 	}
 
 	session.Mutex.Lock()
+	if buttonOn && session.JobEnding {
+		minFrames, minOff := jobEndDebounce()
+		if session.JobOffFrames >= minFrames && jobNow().Sub(session.JobOffSince) >= minOff {
+			// The end was already confirmed and only waiting for the PLC
+			// end time (JOB_END_WAIT_SEC): this ON is the NEXT job. Post
+			// the finished one first instead of merging the two.
+			session.Mutex.Unlock()
+			finishJob(session, cfg, rMsgJSONChan)
+			session.Mutex.Lock()
+		}
+	}
 	wasOn := session.JobInProgress
 	if buttonOn && session.JobEnding {
 		// Trigger came back before the end was confirmed — a glitch,
@@ -80,6 +91,7 @@ func handleJobCase(
 		session.JobEndedAt = time.Time{}
 		session.JobStartedFromPLC = false
 		session.JobEndedFromPLC = false
+		session.JobEndStaleLogged = false
 		session.ProcessedPayloadsMap = make(map[string]map[string]any)
 		// Seed text fields entered just before START (see JobPreStart).
 		session.JobFromPreStart = nil
@@ -95,9 +107,13 @@ func handleJobCase(
 		}
 		session.JobPreStart = nil
 		session.Mutex.Unlock()
+		// The end registers still hold the previous job's end on the
+		// start frame — remember it so it is never taken as this end.
+		noteStaleJobEnd(session, jsonPayloads)
 	}
 
 	if !buttonOn && !wasOn {
+		noteStaleJobEnd(session, jsonPayloads)
 		// Idle between jobs: remember complete text fields so a name typed
 		// before START survives if the HMI clears it when the job starts.
 		fields, _ := utils.ReadCompleteMultiRegisterFields(
@@ -148,12 +164,9 @@ func handleJobCase(
 		// likely has by some earlier ON message, and whichever read
 		// succeeds last (closest to the real end) wins here since we
 		// keep overwriting session.JobEndedAt.
-		if t, ok := readDateTime(jsonPayloads, transformations, "END_DATE_TIME_"); ok {
-			session.Mutex.Lock()
-			session.JobEndedAt = t
-			session.JobEndedFromPLC = true
-			session.Mutex.Unlock()
-		}
+		// Only a value that isn't the previous job's end counts
+		// (job_end_time.go).
+		captureJobEnd(session, jsonPayloads)
 
 		// filling_date is a plain year/month/day, not a packed multi-register
 		// string — read it the same way START/END_DATE_TIME_ are read, and
@@ -220,16 +233,19 @@ func handleJobCase(
 		// The end timestamp is the one thing still read while frozen:
 		// the PLC writes it at completion, it isn't part of what gets
 		// reset, and it may land a frame or two after the trigger drops.
-		if t, ok := readDateTime(jsonPayloads, utils.GetKeyTransformationsFromEnv(jobFieldPrefix), "END_DATE_TIME_"); ok {
-			session.Mutex.Lock()
-			session.JobEndedAt = t
-			session.JobEndedFromPLC = true
-			session.Mutex.Unlock()
-		}
+		captureJobEnd(session, jsonPayloads)
 
 		minFrames, minOff := jobEndDebounce()
 		if frames < minFrames || offFor < minOff {
 			return // not confirmed yet — wait for more OFF frames
+		}
+		// Confirmed, but the PLC hasn't written this job's end time yet:
+		// give it JOB_END_WAIT_SEC before falling back to the drop time.
+		session.Mutex.Lock()
+		haveEnd := session.JobEndedFromPLC
+		session.Mutex.Unlock()
+		if !haveEnd && jobEndConfigured() && offFor < jobEndWait() {
+			return
 		}
 		finishJob(session, cfg, rMsgJSONChan)
 	}
@@ -257,10 +273,16 @@ func finishJob(session *session.Session, cfg config.AppConfig, rMsgJSONChan <-ch
 	session.JobOffFrames = 0
 	session.Mutex.Unlock()
 
+	if endedFromPLC {
+		// The registers keep this value until the next job ends.
+		session.Mutex.Lock()
+		session.JobStaleEnd = endedAt
+		session.Mutex.Unlock()
+	}
 	if endedAt.IsZero() {
 		// No PLC end time: use when the trigger first dropped, not when
 		// the debounce confirmed it.
-		log.Printf("handleJobCase: END_DATE_TIME_* never captured during job — using the time the trigger dropped for ended_at")
+		log.Printf("handleJobCase: no new END_DATE_TIME_* for this job — using the time the trigger dropped for ended_at")
 		endedAt = offSince.UTC()
 		endedFromPLC = false
 	}

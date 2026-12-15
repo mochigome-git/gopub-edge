@@ -121,6 +121,19 @@ the lot and the cooldown stops the other from creating a second one.
 `x17 NOT in batch (got: …)` means the trigger isn't arriving on `MQTT_TOPIC`
 (wrong topic, register name or case).
 
+### Job end time
+
+The PLC's `END_DATE_TIME_*` registers keep the **previous** job's end until
+the next job completes. The job case ignores that old value (seen while idle
+and at START) and any end before a PLC start time, because posting it gives
+the job the previous job's `job_ref` and the database then overwrites the
+previous job instead of adding this one. After the end is confirmed it waits
+for the PLC's new end time, then falls back to the time the trigger dropped:
+
+```env
+JOB_END_WAIT_SEC=15   # default 15; 0 = don't wait. Only with END_DATE_TIME_* set
+```
+
 ### Surviving restarts and long outages
 
 **State file.** Job progress (start time, collected fields, operator), lot

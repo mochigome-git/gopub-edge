@@ -53,6 +53,13 @@ type Session struct {
 	// applies the tenant's timezone to PLC values — see formatJobTime.
 	JobStartedFromPLC bool
 	JobEndedFromPLC   bool
+	// JobStaleEnd is the END_DATE_TIME_* value the PLC registers held
+	// before this job started: the previous job's end. The registers keep
+	// it during the whole run, so a read equal to it is not this job's end
+	// (see job_end_time.go).
+	JobStaleEnd time.Time
+	// JobEndStaleLogged keeps the "end before start" log to once per job.
+	JobEndStaleLogged bool
 	// End debounce: the trigger reading OFF once only starts the end of a
 	// job. While JobEnding is true the held job data is frozen (no frame
 	// updates it), and the job is posted only after the trigger has stayed
