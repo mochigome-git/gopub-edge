@@ -44,6 +44,9 @@ type Session struct {
 	// RemarkLive: last remark code the PLC sent per chN_remark (for logging
 	// changes only).
 	RemarkLive map[string]int
+	// RemarkClearSince: when a stored remark's channel started reading 0
+	// before the upload (a possible operator clear, see RemarkMapping).
+	RemarkClearSince map[string]time.Time
 
 	// CASE 9/10: upload row held until msp has re-sent every register
 	// (handler/patch_wait.go). Not persisted: a restart posts nothing held.
@@ -150,6 +153,7 @@ func NewSession() *Session {
 		RemarkNormalStreak: make(map[string]int),
 		RemarkPosted:       make(map[string]int),
 		RemarkLive:         make(map[string]int),
+		RemarkClearSince:   make(map[string]time.Time),
 	}
 }
 
