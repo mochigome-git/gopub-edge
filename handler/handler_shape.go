@@ -114,24 +114,55 @@ func shapeReadingsEnvelope(data map[string]any, cfg config.AppConfig) map[string
 	return envelope
 }
 
-// countRemarks tallies good/reject/total across the three channel remarks.
+// countRemarks tallies good/reject/total across the three channels.
+//
 // A channel only counts if its remark key is present in data at all — a
 // channel that never ran this cycle shouldn't be counted as either good or
 // reject.
+//
+// On a machine that weighs (the row carries at least one chN_weighing),
+// remark 0 alone does not make a filling: the PLC keeps d26-d28 at 0 for a
+// channel that was skipped, so a part filled on ch1 only came out as
+// total 3 / good 2. There a channel counts only if it was weighed (a
+// non-zero chN_weighing) or carries a reject code; remark 0 without a
+// weight is not counted. Machines with no weighing at all keep counting by
+// remark alone.
 func countRemarks(data map[string]any) (good, reject, total int) {
-	for _, key := range []string{"ch1_remark", "ch2_remark", "ch3_remark"} {
-		v, ok := data[key]
+	weighs := false
+	for _, ch := range []string{"ch1", "ch2", "ch3"} {
+		if v, ok := data[ch+"_weighing"]; ok && v != nil {
+			weighs = true
+		}
+	}
+	for _, ch := range []string{"ch1", "ch2", "ch3"} {
+		v, ok := data[ch+"_remark"]
 		if !ok || v == nil {
 			continue
 		}
+		normal := isNormalRemark(v)
+		if weighs && normal && !weighed(data[ch+"_weighing"]) {
+			continue // skipped channel: no weight, no reject
+		}
 		total++
-		if isNormalRemark(v) {
+		if normal {
 			good++
 		} else {
 			reject++
 		}
 	}
 	return good, reject, total
+}
+
+// weighed: a weighing value that shows the channel really filled.
+func weighed(v any) bool {
+	f, ok := utils.RemarkToInt(v) // any numeric shape; only zero-ness matters
+	if !ok {
+		return false
+	}
+	if x, isF := v.(float64); isF {
+		return x != 0
+	}
+	return f != 0
 }
 
 // isNormalRemark decides whether a single remark value counts as "good".
