@@ -1,6 +1,9 @@
 package handler
 
 import (
+	"os"
+	"strings"
+
 	"gopub-edge/config"
 	"gopub-edge/internal/utils"
 )
@@ -127,8 +130,15 @@ func shapeReadingsEnvelope(data map[string]any, cfg config.AppConfig) map[string
 // non-zero chN_weighing) or carries a reject code; remark 0 without a
 // weight is not counted. Machines with no weighing at all keep counting by
 // remark alone.
+//
+// A weighing machine is also known by its config (machineWeighs), not only
+// by the row: the upload can post a row with no weight at all (all three
+// registers 0, so every chN_weighing was dropped) and remarks 0/0/0. Y号機
+// 2026-12-18 posted four such rows in lot 49, each counted total 3 / good 3,
+// so 19 real fills showed as 32. On a weighing machine that row now counts
+// 0/0/0.
 func countRemarks(data map[string]any) (good, reject, total int) {
-	weighs := false
+	weighs := machineWeighs()
 	for _, ch := range []string{"ch1", "ch2", "ch3"} {
 		if v, ok := data[ch+"_weighing"]; ok && v != nil {
 			weighs = true
@@ -151,6 +161,34 @@ func countRemarks(data map[string]any) (good, reject, total int) {
 		}
 	}
 	return good, reject, total
+}
+
+// weighingTriggerEnvs: set on every machine that weighs its fills (the
+// per-channel weight upload triggers, see processWeightTriggers).
+var weighingTriggerEnvs = []string{
+	"CASE_7_TRIGGER_WEIGHING_CH1",
+	"CASE_7_TRIGGER_WEIGHING_CH2",
+	"CASE_7_TRIGGER_WEIGHING_CH3",
+}
+
+// machineWeighs reports whether this edge unit is configured to weigh.
+func machineWeighs() bool {
+	for _, env := range weighingTriggerEnvs {
+		if strings.TrimSpace(os.Getenv(env)) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// hasRemark reports whether data carries any chN_remark.
+func hasRemark(data map[string]any) bool {
+	for _, ch := range []string{"ch1", "ch2", "ch3"} {
+		if v, ok := data[ch+"_remark"]; ok && v != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // weighed: a weighing value that shows the channel really filled.
@@ -182,7 +220,9 @@ func isNormalRemark(v any) bool {
 // tenant_id/device_id/readings/output/status/limits.
 func buildReadingsEnvelope(data map[string]any, cfg config.AppConfig) map[string]any {
 	good, reject, total := countRemarks(data)
-	if total > 0 {
+	// total 0 on a weighing machine is a real answer (an empty upload, no
+	// fill): write the zeros so the row doesn't look uncounted.
+	if total > 0 || (machineWeighs() && hasRemark(data)) {
 		data["good_count"] = good
 		data["reject_count"] = reject
 		data["total_count"] = total
