@@ -19,7 +19,7 @@ connection of its own.
   lot renamed weeks later or an end time being written, that lot is sent
   again. gokafka then updates the existing row and bumps its `revision`.
   Every version also stays in `telemetry_raw`.
-- The lot number lives only in `production.inspection_lot`. Realtime data
+- The lot number lives only in `production.external_lot`. Realtime data
   is matched to a lot by machine (`line_device_id`) and inspection time at
   query time, so a rename shows up everywhere without rewriting old rows.
 
