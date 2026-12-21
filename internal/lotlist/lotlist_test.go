@@ -158,10 +158,10 @@ func TestWatcherSendsNewAndAmendedLotsOnce(t *testing.T) {
 		t.Fatalf("after amendment: %d posts, want 4", len(pub.posts))
 	}
 	out := pub.posts[2]["output"].(map[string]any)
-	if out["lot_key"] != uint32(11147) || out["lot_no"] != "L-12637962" || out["lot_note"] != "THIS JR NO USE E.A" {
+	if out["source"] != "futec" || out["source_key"] != "11147" || out["lot_no"] != "L-12637962" || out["lot_note"] != "THIS JR NO USE E.A" || out["model_name"] != "SDC220" {
 		t.Fatalf("amended post: %+v", out)
 	}
-	if pub.posts[2]["kind"] != "inspection_lot" || pub.posts[3]["ended_at"] != "2026-12-21T14:46:03.700" {
+	if pub.posts[2]["kind"] != "external_lot" || pub.posts[3]["ended_at"] != "2026-12-21T14:46:03.700" {
 		t.Fatalf("bad post: %+v / %+v", pub.posts[2], pub.posts[3])
 	}
 

@@ -1,8 +1,8 @@
 // lotlist reads the FUTEC inspection machine's LotList.dat from the NAS
 // share (mounted read-only into the container) and posts each new or
-// changed lot to EMQX as kind=inspection_lot. gokafka upserts it into
-// production.inspection_lot, so a lot renamed on the machine later
-// updates its existing row. No database connection here.
+// changed lot to EMQX as kind=external_lot (source "futec"). gokafka
+// upserts it into production.external_lot, so a lot renamed on the
+// machine later updates its existing row. No database connection here.
 //
 // Env:
 //

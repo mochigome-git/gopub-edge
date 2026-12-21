@@ -12,6 +12,9 @@ import (
 	"time"
 )
 
+// Source names this reader's lots in production.external_lot.
+const Source = "futec"
+
 // Poster is the part of mqttpub.Publisher the watcher needs. Publish
 // returning nil means the post is either sent or safely in the disk
 // outbox, so the watcher can remember it as done.
@@ -184,18 +187,21 @@ func wallClock(t time.Time) string { return t.Format("2006-01-02T15:04:05.000") 
 func (w *Watcher) payload(l Lot) map[string]any {
 	lotNo, note := CleanLotNo(l.LotNoRaw)
 	out := map[string]any{
-		"lot_key":       l.LotKey,
-		"save_no":       l.SaveNo(),
-		"lot_no_raw":    l.LotNoRaw,
-		"lot_no":        lotNo,
-		"lot_note":      note,
-		"job_name":      l.JobName,
-		"total_defects": l.Defects,
-		"start_len_m":   l.StartLenM,
-		"end_len_m":     l.EndLenM,
-		"row_hash":      l.Hash,
-		"detail": map[string]any{
+		"source":       Source,
+		"source_key":   strconv.FormatUint(uint64(l.LotKey), 10),
+		"lot_no_raw":   l.LotNoRaw,
+		"lot_no":       lotNo,
+		"lot_note":     note,
+		"model_name":   l.JobName,
+		"defect_count": l.Defects,
+		"row_hash":     l.Hash,
+		// FUTEC-specific fields: data jsonb in production.external_lot.
+		"data": map[string]any{
+			"lot_key":             l.LotKey,
+			"save_no":             l.SaveNo(),
 			"slot":                l.Slot,
+			"start_len_m":         l.StartLenM,
+			"end_len_m":           l.EndLenM,
 			"records":             l.Records,
 			"total_images":        l.Images,
 			"saved_images":        l.SavedImages,
@@ -212,7 +218,7 @@ func (w *Watcher) payload(l Lot) map[string]any {
 	p := map[string]any{
 		"tenant_id":  w.cfg.TenantID,
 		"device_id":  w.cfg.DeviceID,
-		"kind":       "inspection_lot",
+		"kind":       "external_lot",
 		"started_at": wallClock(l.StartedAt),
 		"output":     out,
 	}

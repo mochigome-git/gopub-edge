@@ -1,6 +1,6 @@
 // Package lotlist reads the FUTEC inspection machine's lot list
 // (LotList.dat, on the NAS share) and turns each lot into an
-// "inspection_lot" post for gokafka.
+// "external_lot" post (source "futec") for gokafka.
 //
 // LotList.dat layout (worked out from a real file and its CSV export,
 // 2026-12-21; FUTEC MaxEye.ST160, header version 2):

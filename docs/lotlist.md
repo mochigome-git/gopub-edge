@@ -2,13 +2,16 @@
 
 `cmd/lotlist` is a second program in the gopub-edge image. It reads the
 FUTEC inspection machine's `LotList.dat` and posts every new or changed lot
-to EMQX as `kind=inspection_lot`. gokafka-raw upserts it into
-`production.inspection_lot`, with one row per lot. It has no database
+to EMQX as `kind=external_lot` with `source: "futec"`. gokafka-raw upserts
+it into `production.external_lot`, with one row per lot. That table is
+general: other lot sources can use it with their own `source` name. Only
+fields every source has get a column, and FUTEC-specific fields go in
+`data` (jsonb). It has no database
 connection of its own.
 
 ## Why amended lots work
 
-- Each lot is keyed on **ロット番号(ハード)** (`lot_key`). The machine never
+- Each lot is keyed on **ロット番号(ハード)** (`source_key`). The machine never
   changes this number for a lot, even when an operator renames it.
   保存番号 (`save_no`) is always `lot_key - 1`.
 - The reader keeps a hash of every record it has sent
@@ -23,13 +26,13 @@ connection of its own.
 ## What is sent
 
 ```json
-{"tenant_id": "...", "device_id": "<inspection machine>", "kind": "inspection_lot",
+{"tenant_id": "...", "device_id": "<inspection machine>", "kind": "external_lot",
  "started_at": "2026-12-21T13:57:19.633", "ended_at": "2026-12-21T14:46:03.700",
- "output": {"lot_key": 11147, "save_no": 11146,
+ "output": {"source": "futec", "source_key": "11147",
    "lot_no_raw": "L-12637962  THIS JR NO USE E.A", "lot_no": "L-12637962", "lot_note": "THIS JR NO USE E.A",
-   "job_name": "SDC220", "total_defects": 5, "start_len_m": 0, "end_len_m": 14585,
-   "line_device_id": "<optional>", "row_hash": "...",
-   "detail": {"rank_a": [2,0,0,0,0,0,0,0,0,3], "rank_b": [...], "records": 9, ...}}}
+   "model_name": "SDC220", "defect_count": 5, "line_device_id": "<optional>", "row_hash": "...",
+   "data": {"lot_key": 11147, "save_no": 11146, "start_len_m": 0, "end_len_m": 14585,
+            "rank_a": [2,0,0,0,0,0,0,0,0,3], "rank_b": [...], "records": 9, ...}}}
 ```
 
 `ended_at` is left out while a lot is still being inspected. Times are the
