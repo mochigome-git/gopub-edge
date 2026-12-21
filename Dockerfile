@@ -23,12 +23,16 @@ COPY . .
 
 # Build the binary (adjust the main package path if needed)
 RUN go build -trimpath -ldflags="-s -w" -o main ./cmd/
+# Lot list reader (FUTEC LotList.dat → EMQX). Same image; run it with
+# entrypoint ["/app/lotlist"] — see docs/lotlist.md.
+RUN go build -trimpath -ldflags="-s -w" -o lotlist ./cmd/lotlist/
 
 # --- Stage 2: Runtime ---
 FROM gcr.io/distroless/base-debian11
 
 # Copy built binary
 COPY --from=builder /app/main /app/main
+COPY --from=builder /app/lotlist /app/lotlist
 
 # Version reported in the heartbeat (status.fw). CI sets it to the release
 # number on v* tags and edge-<sha> on main. An APP_VERSION set at runtime
