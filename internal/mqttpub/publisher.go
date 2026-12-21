@@ -123,13 +123,19 @@ func NewPublisher(pubOpts *mqtt.ClientOptions, replyClient mqtt.Client, requestT
 	p.pubClient = pubClient
 	p.replyClient = replyClient
 
-	subTopic := replyPrefix + "#"
-	if token := replyClient.Subscribe(subTopic, 1, p.handleReply); token.Wait() && token.Error() != nil {
-		pubClient.Disconnect(250)
-		return nil, fmt.Errorf("mqttpub: subscribe to %s failed: %w", subTopic, token.Error())
+	// replyClient nil = publish-only (fire-and-forget Publish, e.g. the
+	// lot list reader). The await-reply methods need a reply client.
+	if replyClient != nil {
+		subTopic := replyPrefix + "#"
+		if token := replyClient.Subscribe(subTopic, 1, p.handleReply); token.Wait() && token.Error() != nil {
+			pubClient.Disconnect(250)
+			return nil, fmt.Errorf("mqttpub: subscribe to %s failed: %w", subTopic, token.Error())
+		}
+		log.Printf("[mqttpub] ✓ connected — publishing requests to %q, listening for replies on %q", requestTopic, subTopic)
+		p.replySub = subTopic
+	} else {
+		log.Printf("[mqttpub] ✓ publish-only — requests go to %q, no reply listener", requestTopic)
 	}
-	log.Printf("[mqttpub] ✓ connected — publishing requests to %q, listening for replies on %q", requestTopic, subTopic)
-	p.replySub = subTopic
 
 	p.ob = outboxFromEnv(session.StateDir())
 	if p.ob != nil {
@@ -237,6 +243,9 @@ func (p *Publisher) PublishAndAwaitReply(ctx context.Context, data map[string]an
 // separately, once it has one (see govacuum-engine-gc's
 // mqtt.ConnectEMQXPublisher/PublishMetric).
 func (p *Publisher) PublishAndAwaitReplyLocal(ctx context.Context, localTopic string, data map[string]any, timeout time.Duration) (ReplyPayload, error) {
+	if p.replyClient == nil {
+		return ReplyPayload{}, fmt.Errorf("mqttpub: publish-only publisher has no local broker")
+	}
 	correlationID := uuid.New().String()
 	replyTopic := p.replyPrefix + correlationID
 

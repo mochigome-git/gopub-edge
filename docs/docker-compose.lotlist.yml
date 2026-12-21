@@ -1,0 +1,41 @@
+# Lot list reader for the FUTEC inspection machine — example compose file.
+# Runs on the same Pi as gopub-edge, from the same image.
+#
+# The share is mounted read-only over SMB (CIFS). The Pi needs cifs-utils:
+#   sudo apt install cifs-utils
+#
+# Put these in .env next to this file:
+#   FUTEC_SMB=//192.168.x.x/FUTEC         # inspection PC share (live) — or
+#                                          # //192.100.0.245/NK3Data/FUTEC (NAS backup copy)
+#   FUTEC_SMB_USER=...                     # a READ-ONLY Windows/NAS user
+#   FUTEC_SMB_PASS=...
+#   TENANT_ID=...
+#   LOTLIST_DEVICE_ID=...                  # device id of the inspection machine
+#   LOTLIST_LINE_DEVICE_ID=...             # optional: the gopub-edge machine on the same line
+#   EMQX_HOST=... EMQX_PORT=... EMQX_USERNAME=... EMQX_PASSWORD=... (same as gopub-edge)
+
+services:
+  lotlist:
+    container_name: gopub-lotlist
+    image: public.ecr.aws/pixelsofts/gopub-edge:stable
+    entrypoint: ["/app/lotlist"]
+    restart: always
+    env_file:
+      - .env
+    environment:
+      LOTLIST_PATH: /mnt/futec/LotList.dat
+      LOTLIST_INTERVAL_S: "5"
+      STATE_DIR: /state
+    volumes:
+      - futec:/mnt/futec:ro
+      - ./state-lotlist:/state
+
+volumes:
+  futec:
+    driver: local
+    driver_opts:
+      type: cifs
+      device: ${FUTEC_SMB}
+      # actimeo=1: don't let the SMB client cache file times for long,
+      # so a change on the machine is seen on the next poll.
+      o: "username=${FUTEC_SMB_USER},password=${FUTEC_SMB_PASS},ro,vers=3.0,actimeo=1"
