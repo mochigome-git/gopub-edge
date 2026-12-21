@@ -173,3 +173,53 @@ func TestWatcherSendsNewAndAmendedLotsOnce(t *testing.T) {
 		t.Fatalf("restart re-sent %d lots", len(pub2.posts))
 	}
 }
+
+func TestCurrentLotReadings(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "LotList.dat")
+	lots := []testLot{
+		{"L-12637962", "SDC220", t0, t1, 11147, 5},
+		{"  L-12637972 NOTE", "SDC220", t0, time.Time{}, 11148, 1},
+	}
+	write := func(mod time.Time) {
+		os.WriteFile(path, buildFile(lots), 0o644)
+		os.Chtimes(path, mod, mod)
+	}
+	cfg := Config{Path: path, StateFile: filepath.Join(dir, "s.json"), TenantID: "t", DeviceID: "d",
+		ReadingsDeviceID: "line", ReadingsPrefix: "futec_", Interval: time.Second}
+	pub := &fakePub{}
+	w := NewWatcher(cfg, pub)
+
+	write(t0)
+	if err := w.Poll(); err != nil {
+		t.Fatal(err)
+	}
+	if len(pub.posts) != 3 { // 2 lots + 1 readings
+		t.Fatalf("%d posts, want 3", len(pub.posts))
+	}
+	r := pub.posts[2]
+	rd := r["readings"].(map[string]any)
+	if r["device_id"] != "line" || r["kind"] != nil || rd["futec_lot_no"] != "L-12637972" ||
+		rd["futec_model_name"] != "SDC220" || rd["futec_defect_count"] != uint32(1) || rd["futec_running"] != 1 {
+		t.Fatalf("bad readings post: %+v", r)
+	}
+
+	// Change to an OLD lot only → no new readings (current lot unchanged).
+	lots[0].lot = "L-12637962 RENAMED"
+	write(t1)
+	w.Poll()
+	if len(pub.posts) != 4 {
+		t.Fatalf("%d posts, want 4", len(pub.posts))
+	}
+
+	// Current lot finishes → readings re-sent.
+	lots[1].end = t1
+	write(t1.Add(time.Minute))
+	w.Poll()
+	if len(pub.posts) != 6 {
+		t.Fatalf("%d posts, want 6", len(pub.posts))
+	}
+	if pub.posts[5]["readings"].(map[string]any)["futec_running"] != 0 {
+		t.Fatal("finished lot should report running 0")
+	}
+}

@@ -38,6 +38,21 @@ connection of its own.
 `ended_at` is left out while a lot is still being inspected. Times are the
 machine's wall clock, and gokafka applies the tenant timezone.
 
+## Current lot as readings (metric schema / realtime events)
+
+With `LOTLIST_READINGS_DEVICE_ID` set, the newest lot (highest lot key) is
+also posted as a plain readings post for that device, the same shape as
+gopub-edge's PLC data. The keys then show up next to the PLC registers and
+can be added to the metric schema and realtime events:
+
+`futec_lot_no`, `futec_lot_no_raw`, `futec_model_name`, `futec_defect_count`,
+`futec_records`, `futec_save_no`, `futec_end_len_m`, `futec_running` (1 while
+inspecting, 0 once the end time is written).
+
+It is sent on start-up and whenever the newest lot changes (new lot, rename,
+counts, end time). An amendment to an older lot only updates
+`production.external_lot`.
+
 ## File format
 
 The layout is documented at the top of `internal/lotlist/dat.go`. It was
@@ -67,6 +82,8 @@ See `docs/docker-compose.lotlist.yml` for the compose example.
 | `LOTLIST_FULL_READ_MIN` | `10` | re-read even if the file time looks unchanged |
 | `LOTLIST_DEVICE_ID` | required | inspection machine device id |
 | `LOTLIST_LINE_DEVICE_ID` | — | gopub-edge machine on the same line |
+| `LOTLIST_READINGS_DEVICE_ID` | — | also post the newest lot as readings for this device |
+| `LOTLIST_READINGS_PREFIX` | `futec_` | key prefix for those readings |
 | `TENANT_ID` | required | |
 | `STATE_DIR` | `state` | sent-state file and outbox |
 | `EMQX_*` | | same as gopub-edge (`EMQX_CLIENT_ID_PREFIX` defaults to `gopub-lotlist_publisher_`) |
