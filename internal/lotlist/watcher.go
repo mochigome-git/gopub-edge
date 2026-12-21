@@ -24,13 +24,18 @@ type Poster interface {
 
 // Config is everything the watcher needs; see cmd/lotlist for the env vars.
 type Config struct {
-	Path         string        // LotList.dat on the mounted NAS share
-	StateFile    string        // remembers which version of each lot was sent
-	TenantID     string        // ps-dashboard tenant
-	DeviceID     string        // the inspection machine's device id
-	LineDeviceID string        // gopub-edge machine on the same line (optional, for the join)
-	Interval     time.Duration // how often to check the file
-	FullEvery    time.Duration // re-read even if the file time looks unchanged
+	Path         string // LotList.dat on the mounted NAS share
+	StateFile    string // remembers which version of each lot was sent
+	TenantID     string // ps-dashboard tenant
+	DeviceID     string // the inspection machine's device id
+	LineDeviceID string // gopub-edge machine on the same line (optional, for the join)
+	// ReadingsDeviceID: when set, the newest lot is also posted as plain
+	// readings for this device (like PLC registers), so it can be used in
+	// the metric schema and realtime events. Keys get ReadingsPrefix.
+	ReadingsDeviceID string
+	ReadingsPrefix   string
+	Interval         time.Duration // how often to check the file
+	FullEvery        time.Duration // re-read even if the file time looks unchanged
 }
 
 // Watcher polls the lot list and posts every lot that is new or changed.
@@ -40,6 +45,8 @@ type Watcher struct {
 	cfg  Config
 	pub  Poster
 	sent map[uint32]string // lot key → hash of the version last sent
+
+	lastReadings string // hash of the lot last sent as readings
 
 	lastMod  time.Time
 	lastSize int64
@@ -120,6 +127,9 @@ func (w *Watcher) Poll() error {
 
 	if postErr != nil {
 		return postErr
+	}
+	if err := w.postCurrentReadings(lots); err != nil {
+		return err // file time not stored → retried next poll
 	}
 	// Only remember the file time once everything in it was handled,
 	// so a failed post is retried on the next poll.
@@ -226,6 +236,59 @@ func (w *Watcher) payload(l Lot) map[string]any {
 		p["ended_at"] = wallClock(l.EndedAt)
 	}
 	return p
+}
+
+// currentLot is the newest lot in the list (highest lot key).
+func currentLot(lots []Lot) (Lot, bool) {
+	var cur Lot
+	found := false
+	for _, l := range lots {
+		if !found || l.LotKey > cur.LotKey {
+			cur, found = l, true
+		}
+	}
+	return cur, found
+}
+
+// postCurrentReadings sends the newest lot as plain readings for
+// ReadingsDeviceID whenever it changes (new lot, rename, end time, counts).
+func (w *Watcher) postCurrentReadings(lots []Lot) error {
+	if w.cfg.ReadingsDeviceID == "" {
+		return nil
+	}
+	cur, ok := currentLot(lots)
+	if !ok || cur.Hash == w.lastReadings {
+		return nil
+	}
+	if err := w.pub.Publish(w.readingsPayload(cur)); err != nil {
+		return fmt.Errorf("post current lot readings: %w", err)
+	}
+	w.lastReadings = cur.Hash
+	log.Printf("[lotlist] current lot readings → device %s: %q (%s)%s", w.cfg.ReadingsDeviceID, cur.LotNoRaw, cur.JobName, inProgress(cur))
+	return nil
+}
+
+func (w *Watcher) readingsPayload(l Lot) map[string]any {
+	p := w.cfg.ReadingsPrefix
+	lotNo, _ := CleanLotNo(l.LotNoRaw)
+	running := 0
+	if !l.Finished() {
+		running = 1
+	}
+	return map[string]any{
+		"tenant_id": w.cfg.TenantID,
+		"device_id": w.cfg.ReadingsDeviceID,
+		"readings": map[string]any{
+			p + "lot_no":       lotNo,
+			p + "lot_no_raw":   l.LotNoRaw,
+			p + "model_name":   l.JobName,
+			p + "defect_count": l.Defects,
+			p + "records":      l.Records,
+			p + "save_no":      l.SaveNo(),
+			p + "end_len_m":    l.EndLenM,
+			p + "running":      running,
+		},
+	}
 }
 
 // state file: {"<lot key>": "<hash>"}.

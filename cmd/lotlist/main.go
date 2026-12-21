@@ -11,6 +11,9 @@
 //	LOTLIST_FULL_READ_MIN   re-read even if the file time looks unchanged (default 10)
 //	LOTLIST_DEVICE_ID       device id of the inspection machine (required)
 //	LOTLIST_LINE_DEVICE_ID  device id of the line's gopub-edge machine (optional, for the join)
+//	LOTLIST_READINGS_DEVICE_ID  optional: also post the newest lot as readings for this
+//	                        device (lot_no, model_name, defect_count, ...), like PLC registers
+//	LOTLIST_READINGS_PREFIX key prefix for those readings (default "futec_")
 //	TENANT_ID               tenant (required)
 //	STATE_DIR               state + outbox folder (default "state")
 //	EMQX_HOST, EMQX_PORT, EMQX_USERNAME, EMQX_PASSWORD, EMQX_TLS_ON,
@@ -51,13 +54,15 @@ func main() {
 	log.SetFlags(log.LstdFlags)
 
 	cfg := lotlist.Config{
-		Path:         env("LOTLIST_PATH", "/mnt/futec/LotList.dat"),
-		StateFile:    filepath.Join(session.StateDir(), "lotlist_sent.json"),
-		TenantID:     env("TENANT_ID", ""),
-		DeviceID:     env("LOTLIST_DEVICE_ID", ""),
-		LineDeviceID: env("LOTLIST_LINE_DEVICE_ID", ""),
-		Interval:     time.Duration(envNum("LOTLIST_INTERVAL_S", 5) * float64(time.Second)),
-		FullEvery:    time.Duration(envNum("LOTLIST_FULL_READ_MIN", 10) * float64(time.Minute)),
+		Path:             env("LOTLIST_PATH", "/mnt/futec/LotList.dat"),
+		StateFile:        filepath.Join(session.StateDir(), "lotlist_sent.json"),
+		TenantID:         env("TENANT_ID", ""),
+		DeviceID:         env("LOTLIST_DEVICE_ID", ""),
+		LineDeviceID:     env("LOTLIST_LINE_DEVICE_ID", ""),
+		ReadingsDeviceID: env("LOTLIST_READINGS_DEVICE_ID", ""),
+		ReadingsPrefix:   env("LOTLIST_READINGS_PREFIX", "futec_"),
+		Interval:         time.Duration(envNum("LOTLIST_INTERVAL_S", 5) * float64(time.Second)),
+		FullEvery:        time.Duration(envNum("LOTLIST_FULL_READ_MIN", 10) * float64(time.Minute)),
 	}
 	var missing []string
 	for k, v := range map[string]string{"TENANT_ID": cfg.TenantID, "LOTLIST_DEVICE_ID": cfg.DeviceID, "EMQX_HOST": os.Getenv("EMQX_HOST")} {
