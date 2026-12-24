@@ -233,6 +233,25 @@ CYCLE_TIMEOUT_SEC=6
   over again, so a wrong anchor never stops data — it logs
   `anchor "…" not seen in 2000 messages`.
 
+### Vacuum case — one request per check
+
+The `vacuum` case sends one request each time `CASE_10_TRIGGER_UPLOAD` goes
+from OFF to ON, however long it stays ON. It first waits until all four values
+have been received since the trigger, so they may arrive in a later batch than
+the trigger. If one is still missing after 10 s, nothing is sent, the log names
+the missing register and `PLC_DEVICE` is written so the PLC doesn't wait
+forever. The next request needs the trigger to go OFF and ON again; a request
+that fails is not repeated.
+
+```env
+TRIGGER_DEVICE=m1160,vacuum         # only the word "vacuum" matters here
+CASE_10_TRIGGER_UPLOAD=m1160        # lowercase register names
+CASE_10_VACUUM_START=d2903
+CASE_10_VACUUM_LEAVE_1min=d2904
+CASE_10_VACUUM_LEAVE_2min=d2905
+CASE_10_VACUUM_LEAVE_3min=d2906
+```
+
 ### Weight rows wait for a full scan (case 9 / 10)
 
 The weight upload fires on the batch where the MCS weight triggers go OFF,
