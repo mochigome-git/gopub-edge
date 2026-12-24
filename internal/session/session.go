@@ -56,6 +56,13 @@ type Session struct {
 	PatchFresh     map[string]bool
 	PatchSnapshot  map[string]map[string]any // row frozen at hold start, gaps filled while held
 
+	// vacuum (healthcheck) case, see handler/case_healthcheck.go. Not
+	// persisted: after a restart the trigger's first reading counts as new.
+	VacuumTriggerOn    bool           // last trigger state received from the PLC
+	VacuumCollecting   bool           // trigger turned ON, values still arriving
+	VacuumCollectSince time.Time      // when the trigger turned ON
+	VacuumValues       map[string]any // values received since then
+
 	// ── job case (充填記録書) ──────────────────────────────────────
 	JobInProgress bool      // true between button ON and OFF
 	JobStartedAt  time.Time // captured at the ON edge, read back at OFF

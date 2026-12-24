@@ -163,11 +163,17 @@ func processPatchOpts(session *session.Session, src map[string]map[string]any, k
 		drainChannel(rMsgJSONChan)
 	}
 
-	if plcApp != nil {
-		err := plcApp.WritePLC(context.Background(), cfg.Plc.PlcDevice, cfg.Plc.PlcData)
-		if err != nil {
-			log.Println("PLC write failed:", err)
-		}
+	writePLCDone(cfg, plcApp)
+}
+
+// writePLCDone writes PLC_DATA to PLC_DEVICE, the "finished" signal the PLC
+// waits for after a request. It says nothing about the result.
+func writePLCDone(cfg config.AppConfig, plcApp *app.Application) {
+	if plcApp == nil {
+		return
+	}
+	if err := plcApp.WritePLC(context.Background(), cfg.Plc.PlcDevice, cfg.Plc.PlcData); err != nil {
+		log.Println("PLC write failed:", err)
 	}
 }
 
