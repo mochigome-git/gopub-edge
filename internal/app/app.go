@@ -58,12 +58,27 @@ func (a *Application) writeDataWithContext(ctx context.Context, device PLC_Utils
 	case <-ctx.Done():
 		return ctx.Err()
 	default:
-		// Call your WriteData method directly
 		return a.client.BatchWrite(device.DeviceType, device.DeviceNumber, data, device.NumberRegisters, a.logger)
 	}
 }
 
-// method to perform a write to plc
+// Process numbers of msp-go's EncodeData that WritePLC treats specially.
+const (
+	processBit  = 3
+	processText = 4
+)
+
+// fitText makes text data exactly registers words long. Padding with NUL
+// clears what a longer, earlier text left in the last registers ("Within IQR"
+// over "Building Data" read "Within IQRata"); cutting keeps a long text out
+// of the device that follows.
+func fitText(data []byte, registers int) []byte {
+	out := make([]byte, registers*2)
+	copy(out, data)
+	return out
+}
+
+// WritePLC writes value to deviceStr ("Type,Number,ProcessNumber,Registers").
 func (a *Application) WritePLC(ctx context.Context, deviceStr string, value any) error {
 	parts := strings.Split(deviceStr, ",")
 	if len(parts) != 4 {
@@ -89,6 +104,10 @@ func (a *Application) WritePLC(ctx context.Context, deviceStr string, value any)
 			return err
 		}
 
+		if processNumber == processText && numberRegisters > 0 {
+			data = fitText(data, numberRegisters)
+		}
+
 		device := PLC_Utils.Device{
 			DeviceType:      deviceType,
 			DeviceNumber:    deviceNumber,
@@ -96,6 +115,19 @@ func (a *Application) WritePLC(ctx context.Context, deviceStr string, value any)
 		}
 
 		a.logger.Printf("Writing to %s%s: % X", deviceType, deviceNumber, data)
+
+		if processNumber == processBit {
+			// WriteData writes a single bit in bit units. BatchWrite uses
+			// word units, which also turned the next 15 bits OFF
+			// (M4350 -> M4351..M4365).
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := a.client.WriteData(deviceType, deviceNumber, data, uint16(numberRegisters)); err != nil {
+				return fmt.Errorf("failed to write PLC data: %w", err)
+			}
+			return nil
+		}
 
 		if err := a.writeDataWithContext(ctx, device, data); err != nil {
 			return fmt.Errorf("failed to write PLC data: %w", err)
